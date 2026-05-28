@@ -3,7 +3,6 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const mongoSanitize = require('express-mongo-sanitize');
-const rateLimit = require('express-rate-limit');
 const path = require('path');
 const errorHandler = require('./middleware/errorHandler');
 const { globalLimiter } = require('./middleware/rateLimiter');
@@ -12,10 +11,16 @@ const logger = require('./utils/logger');
 
 const app = express();
 
+// ─── Connect to Database (for both local dev and Vercel) ───
+const connectDB = require('./config/db');
+connectDB();
+
 // ─── Security Middleware ───
-app.use(helmet());
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}));
 app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  origin: true,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'],
   allowedHeaders: ['Content-Type', 'Authorization'],
@@ -38,11 +43,23 @@ if (process.env.NODE_ENV !== 'production') {
   app.use(morgan('combined'));
 }
 
-// ─── Static Files ───
-app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+// ─── Static Files (use /tmp on Vercel since filesystem is read-only) ───
+const uploadPath = process.env.VERCEL ? '/tmp/uploads' : path.join(__dirname, '../uploads');
+app.use('/uploads', express.static(uploadPath));
 
 // ─── API Routes ───
 app.use('/api', routes);
+
+// ─── Health check ───
+app.get('/api/health', (req, res) => {
+  res.json({
+    success: true,
+    message: 'FinTrack AI API is running',
+    timestamp: new Date().toISOString(),
+    environment: process.env.NODE_ENV || 'production',
+    vercel: !!process.env.VERCEL,
+  });
+});
 
 // ─── 404 Handler ───
 app.use((req, res) => {
